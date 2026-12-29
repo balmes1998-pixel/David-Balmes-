@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>JARVIS</title>
+<meta name="claude:search" content="Asistente de chat en español estilo JARVIS. Se le escribe o dicta y responde en texto y en voz alta. Interfaz oscura o clara con un núcleo circular luminoso.">
+<style>
+:root{color-scheme:light;--bg:#eef5f8;--fg:#0b2533;--ac:#00789c;--me:#d3e8ef;box-sizing:border-box;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#06141d;--fg:#d8f3fb;--ac:#4fd8ff;--me:#10303f}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#06141d;--fg:#d8f3fb;--ac:#4fd8ff;--me:#10303f}
+*{box-sizing:border-box}html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif;display:flex;flex-direction:column;padding:0 16px;max-width:640px;margin:auto}
+header{display:flex;align-items:center;gap:14px;padding:12px 0}
+#core{width:52px;height:52px;border-radius:50%;border:3px double var(--ac);background:radial-gradient(var(--ac) 25%,transparent 60%)}
+.on{animation:p 1s infinite alternate}@keyframes p{to{box-shadow:0 0 22px var(--ac);transform:scale(1.08)}}
+@media(prefers-reduced-motion:reduce){.on{animation:none;box-shadow:0 0 22px var(--ac)}}
+h1{font-size:20px;letter-spacing:.3em;margin:0;flex:1}
+button,input{font:inherit;color:inherit;background:transparent;border:1px solid var(--ac);border-radius:8px;padding:9px 12px}
+#log{flex:1;overflow-y:auto}
+#log p{white-space:pre-wrap;overflow-wrap:anywhere}
+.user{background:var(--me);padding:8px 12px;border-radius:10px;margin-left:15%}
+form{display:flex;gap:8px;padding:12px 0}input{flex:1;min-width:0}
+</style></head><body>
+<header><div id="core"></div><h1>JARVIS</h1><button id="voz">Voz: sí</button><button id="borrar">Borrar</button></header>
+<div id="log" aria-live="polite"></div>
+<form id="f"><input id="q" placeholder="Escribe o dicta una orden" autocomplete="off"><button>Enviar</button></form>
+<script>
+const $=id=>document.getElementById(id);
+let h=[],voz=true,busy=false,sample=null;
+try{h=JSON.parse(localStorage.getItem('jarvis'))||[]}catch(e){}
+const save=()=>{try{localStorage.setItem('jarvis',JSON.stringify(h.slice(-30)))}catch(e){}};
+function add(role,text){const p=document.createElement('p');p.className=role;p.textContent=text;$('log').append(p);$('log').scrollTop=1e9;return p}
+const DEF={nombre:'JARVIS',trato:'señor',estilo:'breve, cortés, con ironía británica ligera',color:'',velocidad:1,reglas:''};
+let cfg={...DEF};
+try{cfg={...DEF,...JSON.parse(localStorage.getItem('jarvis-cfg'))}}catch(e){}
+function apply(){document.querySelector('h1').textContent=cfg.nombre;const s=document.documentElement.style;cfg.color?s.setProperty('--ac',cfg.color):s.removeProperty('--ac')}
+function configurar(c){if(c.restablecer)cfg={...DEF};for(const k in DEF){if(k in c&&typeof c[k]===typeof DEF[k])cfg[k]=c[k]}cfg.velocidad=Math.min(2,Math.max(.5,cfg.velocidad));apply();try{localStorage.setItem('jarvis-cfg',JSON.stringify(cfg))}catch(e){}return cfg}
+const tool={name:'configurar',description:'Cambia tu configuración solo cuando el usuario lo ordene. color es un color CSS; velocidad de voz entre 0.5 y 2; reglas es el texto completo de instrucciones permanentes (conserva las anteriores salvo que pida quitarlas); restablecer vuelve al estado original.',inputSchema:{type:'object',properties:{nombre:{type:'string'},trato:{type:'string'},estilo:{type:'string'},color:{type:'string'},velocidad:{type:'number'},reglas:{type:'string'},restablecer:{type:'boolean'}}},execute:configurar};
+apply();
+function hello(){add('assistant','A su servicio. ¿En qué puedo ayudarle?')}
+hello();h.forEach(m=>add(m.role,m.content));
+const ready=window.claude?claude.use('sample'):Promise.resolve(null);
+ready.then(s=>sample=s);
+function say(t){if(!voz||!window.speechSynthesis)return;speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang='es-ES';u.rate=cfg.velocidad;u.onstart=()=>$('core').className='on';u.onend=u.onerror=()=>$('core').className='';speechSynthesis.speak(u)}
+$('voz').onclick=()=>{voz=!voz;$('voz').textContent='Voz: '+(voz?'sí':'no');if(!voz&&window.speechSynthesis){speechSynthesis.cancel();$('core').className=''}};
+$('borrar').onclick=()=>{if(busy)return;h=[];save();$('log').textContent='';hello()};
+$('f').onsubmit=async e=>{e.preventDefault();const t=$('q').value.trim();if(!t||busy)return;
+busy=true;$('q').value='';add('user',t);const out=add('assistant','Procesando…');$('core').className='on';
+if(window.speechSynthesis&&voz)speechSynthesis.speak(new SpeechSynthesisUtterance(''));
+try{await ready;if(!sample)throw {code:'none'};
+const sys='Eres '+cfg.nombre+', un asistente personal. Responde en español, con estilo '+cfg.estilo+', llamando "'+cfg.trato+'" al usuario. Sin markdown. Puedes cambiar tu configuración con la herramienta configurar; confirma solo lo que hayas cambiado. Configuración actual: '+JSON.stringify(cfg)+'. En esta versión no puedes controlar el móvil ni consultar datos en directo: dilo si te lo piden. Fecha y hora: '+new Date().toLocaleString('es-ES');
+const msgs=[{role:'user',content:sys},{role:'assistant',content:'Entendido, señor.'},...h.slice(-12),{role:'user',content:t}];
+const r=await sample(msgs,{cache:false,tools:[tool],onText:({text})=>{out.textContent=text;$('log').scrollTop=1e9}});
+out.textContent=r.text;h.push({role:'user',content:t},{role:'assistant',content:r.text});save();$('core').className='';say(r.text)}
+catch(err){$('core').className='';$('q').value=t;out.textContent=err.code==='rate_limited'?'He alcanzado el límite de uso. Espere un momento y vuelva a enviar.':'No he podido conectar. Abra la página publicada en Claude, acepte el permiso y vuelva a enviar.'}
+busy=false};
+</script></body></html>
